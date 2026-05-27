@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>俄罗斯方块</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+      color: #eee;
+    }
+
+    .game-wrapper {
+      display: flex;
+      gap: 24px;
+      padding: 24px;
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 16px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+      backdrop-filter: blur(8px);
+    }
+
+    .main-panel { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+
+    canvas {
+      display: block;
+      border: 3px solid rgba(255, 255, 255, 0.2);
+      border-radius: 4px;
+      background: #111;
+    }
+
+    .side-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      min-width: 140px;
+    }
+
+    .panel-box {
+      background: rgba(0, 0, 0, 0.35);
+      border-radius: 10px;
+      padding: 14px;
+    }
+
+    .panel-box h3 {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #888;
+      margin-bottom: 10px;
+    }
+
+    .stat-value {
+      font-size: 28px;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    #next-canvas {
+      border: 2px solid rgba(255, 255, 255, 0.15);
+      border-radius: 4px;
+      background: #111;
+    }
+
+    .controls {
+      font-size: 13px;
+      line-height: 1.8;
+      color: #aaa;
+    }
+
+    .controls kbd {
+      display: inline-block;
+      padding: 2px 6px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 4px;
+      font-family: inherit;
+      font-size: 12px;
+      color: #ddd;
+    }
+
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    button {
+      flex: 1;
+      min-width: 60px;
+      padding: 10px 14px;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.2s;
+    }
+
+    button:hover { opacity: 0.9; transform: scale(1.02); }
+    button:active { transform: scale(0.98); }
+
+    #btn-start { background: #6c5ce7; color: #fff; }
+    #btn-pause { background: #fdcb6e; color: #333; }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.75);
+      border-radius: 4px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+
+    .overlay.visible { opacity: 1; pointer-events: auto; }
+
+    .overlay h2 {
+      font-size: 22px;
+      margin-bottom: 8px;
+    }
+
+    .overlay p { color: #aaa; font-size: 14px; }
+
+    .canvas-wrap { position: relative; }
+  </style>
+</head>
+<body>
+  <div class="game-wrapper">
+    <div class="main-panel">
+      <div class="canvas-wrap">
+        <canvas id="board" width="300" height="600"></canvas>
+        <div id="overlay" class="overlay visible">
+          <h2 id="overlay-title">俄罗斯方块</h2>
+          <p id="overlay-msg">按「开始」或 Enter 键开始</p>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button id="btn-start">开始</button>
+        <button id="btn-pause">暂停</button>
+      </div>
+    </div>
+
+    <div class="side-panel">
+      <div class="panel-box">
+        <h3>下一个</h3>
+        <canvas id="next-canvas" width="120" height="120"></canvas>
+      </div>
+      <div class="panel-box">
+        <h3>分数</h3>
+        <div class="stat-value" id="score">0</div>
+      </div>
+      <div class="panel-box">
+        <h3>等级</h3>
+        <div class="stat-value" id="level">1</div>
+      </div>
+      <div class="panel-box">
+        <h3>消除行数</h3>
+        <div class="stat-value" id="lines">0</div>
+      </div>
+      <div class="panel-box controls">
+        <h3>操作</h3>
+        <div><kbd>←</kbd> <kbd>→</kbd> 移动</div>
+        <div><kbd>↑</kbd> 旋转</div>
+        <div><kbd>↓</kbd> 软降</div>
+        <div><kbd>空格</kbd> 硬降</div>
+        <div><kbd>P</kbd> 暂停</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const COLS = 10;
+    const ROWS = 20;
+    const BLOCK = 30;
+
+    const SHAPES = {
+      I: [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]],
+      O: [[1,1],[1,1]],
+      T: [[0,1,0],[1,1,1],[0,0,0]],
+      S: [[0,1,1],[1,1,0],[0,0,0]],
+      Z: [[1,1,0],[0,1,1],[0,0,0]],
+      J: [[1,0,0],[1,1,1],[0,0,0]],
+      L: [[0,0,1],[1,1,1],[0,0,0]],
+    };
+
+    const COLORS = {
+      I: "#00f0f0",
+      O: "#f0f000",
+      T: "#a000f0",
+      S: "#00f000",
+      Z: "#f00000",
+      J: "#0000f0",
+      L: "#f0a000",
+      ghost: "rgba(255,255,255,0.15)",
+    };
+
+    const PIECES = Object.keys(SHAPES);
+    const SCORE_TABLE = [0, 100, 300, 500, 800];
+
+    const boardCanvas = document.getElementById("board");
+    const nextCanvas = document.getElementById("next-canvas");
+    const ctx = boardCanvas.getContext("2d");
+    const nextCtx = nextCanvas.getContext("2d");
+
+    const scoreEl = document.getElementById("score");
+    const levelEl = document.getElementById("level");
+    const linesEl = document.getElementById("lines");
+    const overlay = document.getElementById("overlay");
+    const overlayTitle = document.getElementById("overlay-title");
+    const overlayMsg = document.getElementById("overlay-msg");
+
+    let grid = createGrid();
+    let current = null;
+    let next = null;
+    let score = 0;
+    let lines = 0;
+    let level = 1;
+    let dropInterval = 1000;
+    let lastDrop = 0;
+    let animId = null;
+    let running = false;
+    let paused = false;
+    let gameOver = false;
+
+    function createGrid() {
+      return Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+    }
+
+    function randomPiece() {
+      const type = PIECES[(Math.random() * PIECES.length) | 0];
+      return {
+        type,
+        matrix: SHAPES[type].map((row) => [...row]),
+        x: Math.floor((COLS - SHAPES[type][0].length) / 2),
+        y: 0,
+      };
+    }
+
+    function rotate(matrix) {
+      const n = matrix.length;
+      const rotated = Array.from({ length: n }, () => Array(n).fill(0));
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          rotated[c][n - 1 - r] = matrix[r][c];
+        }
+      }
+      return rotated;
+    }
+
+    function collide(piece, offsetX = 0, offsetY = 0, mat = piece.matrix) {
+      for (let r = 0; r < mat.length; r++) {
+        for (let c = 0; c < mat[r].length; c++) {
+          if (!mat[r][c]) continue;
+          const nx = piece.x + c + offsetX;
+          const ny = piece.y + r + offsetY;
+          if (nx < 0 || nx >= COLS || ny >= ROWS) return true;
+          if (ny >= 0 && grid[ny][nx]) return true;
+        }
+      }
+      return false;
+    }
+
+    function merge(piece) {
+      const color = COLORS[piece.type];
+      for (let r = 0; r < piece.matrix.length; r++) {
+        for (let c = 0; c < piece.matrix[r].length; c++) {
+          if (piece.matrix[r][c] && piece.y + r >= 0) {
+            grid[piece.y + r][piece.x + c] = color;
+          }
+        }
+      }
+    }
+
+    function clearLines() {
+      let cleared = 0;
+      for (let r = ROWS - 1; r >= 0; r--) {
+        if (grid[r].every((cell) => cell)) {
+          grid.splice(r, 1);
+          grid.unshift(Array(COLS).fill(null));
+          cleared++;
+          r++;
+        }
+      }
+      if (cleared > 0) {
+        lines += cleared;
+        score += SCORE_TABLE[cleared] * level;
+        level = Math.floor(lines / 10) + 1;
+        dropInterval = Math.max(100, 1000 - (level - 1) * 80);
+        scoreEl.textContent = score;
+        levelEl.textContent = level;
+        linesEl.textContent = lines;
+      }
+    }
+
+    function spawn() {
+      current = next || randomPiece();
+      next = randomPiece();
+      drawNext();
+      if (collide(current)) {
+        endGame();
+      }
+    }
+
+    function hardDrop() {
+      if (!running || paused || gameOver) return;
+      while (!collide(current, 0, 1)) {
+        current.y++;
+        score += 2;
+      }
+      lockPiece();
+      scoreEl.textContent = score;
+    }
+
+    function lockPiece() {
+      merge(current);
+      clearLines();
+      spawn();
+    }
+
+    function move(dx) {
+      if (!collide(current, dx, 0)) {
+        current.x += dx;
+      }
+    }
+
+    function softDrop() {
+      if (!collide(current, 0, 1)) {
+        current.y++;
+        score += 1;
+        scoreEl.textContent = score;
+        return true;
+      }
+      lockPiece();
+      return false;
+    }
+
+    function tryRotate() {
+      const rotated = rotate(current.matrix);
+      const kicks = [0, -1, 1, -2, 2];
+      for (const kick of kicks) {
+        if (!collide(current, kick, 0, rotated)) {
+          current.matrix = rotated;
+          current.x += kick;
+          return;
+        }
+      }
+    }
+
+    function ghostY() {
+      let y = current.y;
+      while (!collide(current, 0, y - current.y + 1)) {
+        y++;
+      }
+      return y;
+    }
+
+    function drawCell(context, x, y, color, size = BLOCK) {
+      const pad = 1;
+      context.fillStyle = color;
+      context.fillRect(x * size + pad, y * size + pad, size - pad * 2, size - pad * 2);
+      context.fillStyle = "rgba(255,255,255,0.25)";
+      context.fillRect(x * size + pad, y * size + pad, size - pad * 2, 3);
+    }
+
+    function drawBoard() {
+      ctx.fillStyle = "#111";
+      ctx.fillRect(0, 0, boardCanvas.width, boardCanvas.height);
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (grid[r][c]) drawCell(ctx, c, r, grid[r][c]);
+        }
+      }
+
+      if (current && running && !paused) {
+        const gy = ghostY();
+        for (let r = 0; r < current.matrix.length; r++) {
+          for (let c = 0; c < current.matrix[r].length; c++) {
+            if (current.matrix[r][c]) {
+              drawCell(ctx, current.x + c, gy + r, COLORS.ghost);
+            }
+          }
+        }
+        const color = COLORS[current.type];
+        for (let r = 0; r < current.matrix.length; r++) {
+          for (let c = 0; c < current.matrix[r].length; c++) {
+            if (current.matrix[r][c] && current.y + r >= 0) {
+              drawCell(ctx, current.x + c, current.y + r, color);
+            }
+          }
+        }
+      }
+    }
+
+    function drawNext() {
+      const size = 24;
+      nextCtx.fillStyle = "#111";
+      nextCtx.fillRect(0, 0, nextCanvas.width, nextCanvas.height);
+      if (!next) return;
+      const mat = next.matrix;
+      const offsetX = Math.floor((4 - mat[0].length) / 2);
+      const offsetY = Math.floor((4 - mat.length) / 2);
+      const color = COLORS[next.type];
+      for (let r = 0; r < mat.length; r++) {
+        for (let c = 0; c < mat[r].length; c++) {
+          if (mat[r][c]) drawCell(nextCtx, offsetX + c, offsetY + r, color, size);
+        }
+      }
+    }
+
+    function showOverlay(title, msg, visible = true) {
+      overlayTitle.textContent = title;
+      overlayMsg.textContent = msg;
+      overlay.classList.toggle("visible", visible);
+    }
+
+    function startGame() {
+      grid = createGrid();
+      score = 0;
+      lines = 0;
+      level = 1;
+      dropInterval = 1000;
+      gameOver = false;
+      paused = false;
+      running = true;
+      next = null;
+      scoreEl.textContent = "0";
+      levelEl.textContent = "1";
+      linesEl.textContent = "0";
+      document.getElementById("btn-pause").textContent = "暂停";
+      showOverlay("", "", false);
+      spawn();
+      lastDrop = performance.now();
+      if (animId) cancelAnimationFrame(animId);
+      loop(performance.now());
+    }
+
+    function endGame() {
+      running = false;
+      gameOver = true;
+      showOverlay("游戏结束", `得分：${score} — 按 Enter 重新开始`);
+    }
+
+    function togglePause() {
+      if (!running || gameOver) return;
+      paused = !paused;
+      document.getElementById("btn-pause").textContent = paused ? "继续" : "暂停";
+      if (paused) {
+        showOverlay("已暂停", "按 P 或点击「继续」恢复");
+      } else {
+        showOverlay("", "", false);
+        lastDrop = performance.now();
+      }
+    }
+
+    function loop(now) {
+      animId = requestAnimationFrame(loop);
+      drawBoard();
+      if (!running || paused || gameOver) return;
+      if (now - lastDrop > dropInterval) {
+        softDrop();
+        lastDrop = now;
+      }
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        if (!running || gameOver) startGame();
+        return;
+      }
+      if (!running || gameOver) return;
+
+      switch (e.key) {
+        case "ArrowLeft":
+          e.preventDefault();
+          if (!paused) move(-1);
+          break;
+        case "ArrowRight":
+          e.preventDefault();
+          if (!paused) move(1);
+          break;
+        case "ArrowDown":
+          e.preventDefault();
+          if (!paused) softDrop();
+          break;
+        case "ArrowUp":
+          e.preventDefault();
+          if (!paused) tryRotate();
+          break;
+        case " ":
+          e.preventDefault();
+          if (!paused) hardDrop();
+          break;
+        case "p":
+        case "P":
+          togglePause();
+          break;
+      }
+    });
+
+    document.getElementById("btn-start").addEventListener("click", startGame);
+    document.getElementById("btn-pause").addEventListener("click", togglePause);
+
+    drawBoard();
+    drawNext();
+  </script>
+</body>
+</html>
